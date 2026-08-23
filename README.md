@@ -48,7 +48,7 @@ Einmalig einrichten:
    angezeigten URL erreichbar (z. B.
    `https://<user>.github.io/notenblitz/`).
 
-## Deployment: Synology NAS (DS225+)
+## Deployment: Synology NAS
 
 1. DSM → Paketzentrum → "Web Station" installieren (falls nicht vorhanden).
 2. Freigabeordner anlegen, z. B. `web/notenschule`.
