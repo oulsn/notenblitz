@@ -406,10 +406,6 @@ export default function Notenschule() {
           <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-amber-400/80">
             Notenschule
           </p>
-          <h1 className="text-3xl font-bold text-slate-50"
-            style={{ fontFamily: "Georgia, 'Iowan Old Style', serif" }}>
-            Welche Note ist das?
-          </h1>
         </header>
 
         <div className="mb-4 grid grid-cols-3 gap-2">
