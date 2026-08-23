@@ -250,7 +250,7 @@ export default function Notenschule() {
   const [stats, setStats] = useState({ right: 0, wrong: 0, streak: 0, best: 0 });
   const [card, setCard] = useState(null);
   const [picked, setPicked] = useState("C");
-  const [phase, setPhase] = useState("ask");
+  const [phase, setPhase] = useState("idle");
   const [mode, setMode] = useState("both");
   const [ready, setReady] = useState(false);
   const [askReset, setAskReset] = useState(false);
@@ -278,8 +278,6 @@ export default function Notenschule() {
       setMode(m);
       setHighScore(hs);
       if (saved?.stats) setStats(saved.stats);
-      setCard(pickNext(p, s, null, poolFor(m)));
-      cardStartRef.current = Date.now();
       setReady(true);
     })();
   }, []);
@@ -342,7 +340,7 @@ export default function Notenschule() {
   const changeMode = (key) => {
     if (key === mode) return;
     setMode(key);
-    startRound(pickNext(progress, step, card?.id, poolFor(key)));
+    if (phase !== "idle") startRound(pickNext(progress, step, card?.id, poolFor(key)));
     save(progress, step, stats, key, highScore);
   };
 
@@ -365,7 +363,7 @@ export default function Notenschule() {
   }, [phase, roundId]);
 
   useEffect(() => {
-    if (phase === "ask") return;
+    if (phase === "ask" || phase === "idle") return;
     const timer = setTimeout(() => {
       next();
     }, phase === "wrong" ? 4000 : 2000);
@@ -439,6 +437,11 @@ export default function Notenschule() {
         </div>
 
         <div className="flex h-14 items-center justify-center">
+          {phase === "idle" && (
+            <p className="text-center text-sm text-slate-400">
+              Wähle oben welche Schlüssel-Noten wir lernen wollen?
+            </p>
+          )}
           {phase === "right" && (
             <p className="text-lg font-bold text-emerald-400">Richtig! Das ist ein {card.letter}.</p>
           )}
@@ -461,8 +464,13 @@ export default function Notenschule() {
 
         <button onClick={phase === "ask" ? check : next} disabled={!ready}
           className="mt-4 w-full rounded-2xl py-4 text-lg font-bold text-slate-900 transition-transform active:scale-[0.98] disabled:opacity-50"
-          style={{ background: phase === "ask" ? "#fbbf24" : phase === "right" ? "#34d399" : "#fb7185" }}>
-          {phase === "ask" ? `Prüfen: ${picked}` : "Weiter"}
+          style={{
+            background:
+              phase === "ask" ? "#fbbf24" :
+              phase === "right" ? "#34d399" :
+              phase === "wrong" ? "#fb7185" : "#fbbf24",
+          }}>
+          {phase === "ask" ? `Prüfen: ${picked}` : phase === "idle" ? "Beginnen" : "Weiter"}
         </button>
 
         <section className="mt-6">
