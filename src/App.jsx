@@ -439,7 +439,7 @@ export default function Notenschule() {
         <div className="flex h-14 items-center justify-center">
           {phase === "idle" && (
             <p className="text-center text-sm text-slate-400">
-              Wähle oben welche Noten wir lernen wollen und bestätige unten.
+              Wähle oben welchen Notenschlüssel wir lernen wollen und bestätige unten.
             </p>
           )}
           {phase === "right" && (
