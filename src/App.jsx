@@ -5,7 +5,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
    Dadurch läuft die Tonleiter durchgehend über beide Systeme und das
    mittlere C liegt als Hilfslinie genau in der Mitte.                     */
 
-const LETTERS = ["C", "D", "E", "F", "G", "A", "H"];
+const LETTERS = ["H", "A", "G", "F", "E", "D", "C"];
 const GAP = 14;                    // Abstand zweier Notenlinien
 const TREBLE_TOP = 40;             // oberste Linie Violinschlüssel
 const BASS_TOP = 124;              // oberste Linie Bassschlüssel
@@ -439,7 +439,7 @@ export default function Notenschule() {
         <div className="flex h-14 items-center justify-center">
           {phase === "idle" && (
             <p className="text-center text-sm text-slate-400">
-              Wähle oben welche Schlüssel-Noten wir lernen wollen?
+              Wähle oben welche Noten wir lernen wollen und bestätige unten.
             </p>
           )}
           {phase === "right" && (
