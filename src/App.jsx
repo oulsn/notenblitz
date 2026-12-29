@@ -160,6 +160,7 @@ function GrandStaff({ note, phase }) {
    auf dem Smartphone breit genug für Kinderfinger sind.                  */
 
 const FLIP_MS = 350;
+const CONFIRM_MS = 450;                // richtiger Name leuchtet grün, dann umklappen
 const TAP_LOCK_MS = 300;               // schluckt Doppeltipper beim Umklappen
 const BLACK_AFTER = [0, 1, 3, 4, 5];   // schwarze Taste rechts von C, D, F, G, A
 
@@ -236,6 +237,7 @@ export default function Notenschule() {
   const countdownMs = seconds * 1000;
   const totalMs = DELAY_MS + countdownMs;
   const waiting = phase === "idle" || phase === "finished";   // keine Runde aktiv
+  const confirming = phase === "ask" && part === "name" && picked !== null;
   const openedWith = useRef(settings);
   const cardStartRef = useRef(0);
   const partStartRef = useRef(0);
@@ -292,15 +294,11 @@ export default function Notenschule() {
 
   // Eine Karte gilt erst als gewusst, wenn Name und Taste stimmen.
   const answer = (letter) => {
-    if (!card || phase !== "ask") return;
+    if (!card || phase !== "ask" || confirming) return;
     if (Date.now() - partStartRef.current < TAP_LOCK_MS) return;
     const ok = letter === card.letter;
-    if (ok && part === "name") {
-      setPart("key");
-      partStartRef.current = Date.now();
-      return;
-    }
     setPicked(letter);
+    if (ok && part === "name") return;   // erst grün zeigen, dann umklappen
     const elapsed = Date.now() - cardStartRef.current;
     const late = timedOut || elapsed >= totalMs;
 
@@ -406,6 +404,15 @@ export default function Notenschule() {
   };
 
   useEffect(() => {
+    if (!confirming || settingsOpen) return;
+    const timer = setTimeout(() => {
+      setPart("key");
+      partStartRef.current = Date.now();
+    }, CONFIRM_MS);
+    return () => clearTimeout(timer);
+  }, [confirming, settingsOpen]);
+
+  useEffect(() => {
     if (phase !== "ask" || !timed || settingsOpen) return;
     const timer = setTimeout(() => setTimedOut(true), totalMs);
     return () => clearTimeout(timer);
@@ -440,7 +447,7 @@ export default function Notenschule() {
   const late = timedOut && phase === "ask";
   const question = part === "name"
     ? "Wie heißt die Note?"
-    : `Richtig, ein ${card?.letter}! Wo liegt es auf der Klaviatur?`;
+    : `Wo liegt das ${card?.letter} auf der Klaviatur?`;
 
   const activePool = poolFor(mode);
   const boxCounts = [1, 2, 3, 4, 5].map(
@@ -512,7 +519,10 @@ export default function Notenschule() {
               {timed && `, ${score} Punkte`}.{round.record && " Neuer Highscore!"}
             </p>
           )}
-          {phase === "ask" && (
+          {confirming && (
+            <p className="font-bold text-good">Richtig, ein {card.letter}!</p>
+          )}
+          {phase === "ask" && !confirming && (
             <p className={`text-center text-sm ${late ? "font-bold text-hi" : "text-text"}`}>
               {late && "Zeit abgelaufen. "}{question}
             </p>
@@ -551,7 +561,7 @@ export default function Notenschule() {
             <div className="flip relative h-full">
               <div className="face" inert={part !== "name"}
                 style={{ transform: part === "name" ? "none" : "rotateX(180deg)" }}>
-                <NameBar answer={card.letter} picked={picked} done={done} onPick={answer} />
+                <NameBar answer={card.letter} picked={picked} done={done || confirming} onPick={answer} />
               </div>
               <div className="face" inert={part !== "key"}
                 style={{ transform: part === "key" ? "none" : "rotateX(-180deg)" }}>
