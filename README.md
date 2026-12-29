@@ -16,6 +16,8 @@ es gibt kein Backend und keinen Server.
   auf der Klaviatur
 - Leitner-Karteikasten: falsch beantwortete Noten kommen häufiger dran
 - Timer-basiertes Punktesystem (schnelle richtige Antworten zählen mehr)
+- Üben mit oder ohne Zeit und Punkte, Zeit pro Note einstellbar (5–30 s)
+- Drei Farbschemata (Dunkel, Hell, Sepia), Rütteln abschaltbar
 - Fortschritt bleibt im Browser erhalten, kein Login/Backend nötig
 
 ## Lokal entwickeln

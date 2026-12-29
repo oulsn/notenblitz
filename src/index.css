@@ -1,8 +1,58 @@
 @import "tailwindcss";
 
+/* Farbschemata: Dunkel ist Standard, data-theme am <html> schaltet um */
+:root {
+  color-scheme: dark;
+  --page: #131a29; --panel: #1c2333; --track: #26304a;
+  --tile: #2b3550; --tile-ink: #fde68a;
+  --accent: #fbbf24; --accent-ink: #0f172a; --hi: #fcd34d;
+  --text: #cbd5e1; --muted: #94a3b8; --faint: #64748b;
+  --good: #34d399; --bad: #fb7185; --good-fill: #34d399; --bad-fill: #fb7185;
+  --known: #1f3b34; --known-ink: #6ee7b7;
+  --paper: #fbfaf6; --staff: #1e2536; --line: #8b93a7;
+  --note-good: #0e8f6f; --note-bad: #d63b5e;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --page: #e8effa; --panel: #ffffff; --track: #cbd7ea;
+  --tile: #dce7f9; --tile-ink: #1e3a6e;
+  --hi: #8f5200;
+  --text: #26324a; --muted: #4f5d77; --faint: #5d6a83;
+  --good: #067052; --bad: #bd2345;
+  --known: #d0f2e4; --known-ink: #067052;
+  --paper: #ffffff;
+}
+:root[data-theme="sepia"] {
+  color-scheme: light;
+  --page: #e9d9b8; --panel: #d9c49a; --track: #c4ab7c;
+  --tile: #f3e6c8; --tile-ink: #5b3416;
+  --accent: #a84c23; --accent-ink: #fff6e2; --hi: #823813;
+  --text: #4a3219; --muted: #5f4426; --faint: #684c2a;
+  --good: #3a5a1a; --bad: #98200f; --good-fill: #9dbb6a; --bad-fill: #dd8467;
+  --known: #c3cf98; --known-ink: #34520f;
+  --paper: #f8eed6; --staff: #3b2817; --line: #a08a68;
+  --note-good: #55781f; --note-bad: #b03018;
+}
+@theme inline {
+  --color-page: var(--page);
+  --color-panel: var(--panel);
+  --color-track: var(--track);
+  --color-tile: var(--tile);
+  --color-tile-ink: var(--tile-ink);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-hi: var(--hi);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-good: var(--good);
+  --color-bad: var(--bad);
+  --color-paper: var(--paper);
+}
+
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; padding: 0; min-height: 100%; }
-body { background: #131a29; }
+body { background: var(--page); }
 
 /* Tailwind 4 setzt für Buttons keinen Hand-Cursor mehr */
 @layer base {

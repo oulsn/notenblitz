@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import Settings, { DEFAULTS, cleanSettings } from "./Settings.jsx";
 
 /* ── Geometrie des Klaviersystems ──────────────────────────────────────────
    Beide Notensysteme stehen im Notensatz-Abstand von 2 Zwischenräumen.
@@ -13,8 +14,8 @@ const MID_C = 110;                 // Hilfslinie mittleres C
 const NOTE_X = 205;
 const VIEW_W = 320;
 const VIEW_H = 208;
-const INK = "#1e2536";
-const LINE = "#8b93a7";
+const INK = "var(--staff)";
+const LINE = "var(--line)";
 
 const trebleLines = [0, 1, 2, 3, 4].map((i) => TREBLE_TOP + i * GAP);
 const bassLines = [0, 1, 2, 3, 4].map((i) => BASS_TOP + i * GAP);
@@ -52,10 +53,11 @@ const INTERVAL = [0, 2, 5, 10, 18, 30];
 const STORE_KEY = "notenschule-v1";
 const boxOf = (p, id) => p[id]?.box ?? 1;
 
-// Timer: 1s Ruhephase nach Notenwechsel, danach 8s sichtbarer Countdown
+const SETTINGS_KEY = "notenschule-settings";
+
+// Timer: 1s Ruhephase nach Notenwechsel, danach sichtbarer Countdown
+// (Länge aus den Einstellungen)
 const DELAY_MS = 1000;
-const COUNTDOWN_MS = 8000;
-const TOTAL_MS = DELAY_MS + COUNTDOWN_MS;
 
 // Punkte: 10 Basis + Bonus nach Zeit-Viertel (0 nach Ablauf)
 const BASE_POINTS = 10;
@@ -95,7 +97,7 @@ const F_CLEF_D =
 /* ── Notensystem ──────────────────────────────────────────────────────── */
 
 function GrandStaff({ note, phase }) {
-  const color = phase === "right" ? "#0e8f6f" : phase === "wrong" ? "#d63b5e" : INK;
+  const color = phase === "right" ? "var(--note-good)" : phase === "wrong" ? "var(--note-bad)" : INK;
 
   const ledgers = [];
   if (note) {
@@ -160,7 +162,7 @@ const BLACK_AFTER = [0, 1, 3, 4, 5];   // schwarze Taste rechts von C, D, F, G, 
 
 // Farbe einer Antwortfläche nach der Auflösung
 const verdict = (letter, answer, picked, done) =>
-  !done ? null : letter === answer ? "#34d399" : letter === picked ? "#fb7185" : null;
+  !done ? null : letter === answer ? "var(--good-fill)" : letter === picked ? "var(--bad-fill)" : null;
 
 function NameBar({ answer, picked, done, onPick }) {
   return (
@@ -170,8 +172,8 @@ function NameBar({ answer, picked, done, onPick }) {
           aria-label={`Note ${l}`}
           className="h-20 min-w-0 flex-1 touch-manipulation rounded-xl text-2xl font-bold transition-transform active:scale-95"
           style={{
-            background: verdict(l, answer, picked, done) ?? "#2b3550",
-            color: verdict(l, answer, picked, done) ? "#0f172a" : "#fde68a",
+            background: verdict(l, answer, picked, done) ?? "var(--tile)",
+            color: verdict(l, answer, picked, done) ? "#0f172a" : "var(--tile-ink)",
             fontFamily: "Georgia, 'Iowan Old Style', serif",
           }}>
           {l}
@@ -189,8 +191,8 @@ function Piano({ answer, picked, done, onPick }) {
         return (
           <button key={l} type="button" onClick={() => onPick(l)} aria-disabled={done}
             aria-label={`Taste ${l}`}
-            className="flex min-w-0 flex-1 touch-manipulation items-end justify-center rounded-b-lg border border-slate-400 pb-2 text-lg font-bold text-slate-900 active:brightness-90"
-            style={{ background: color ?? "#fbfaf6" }}>
+            className="flex min-w-0 flex-1 touch-manipulation items-end justify-center rounded-b-lg border border-(--line) pb-2 text-lg font-bold text-slate-900 active:brightness-90"
+            style={{ background: color ?? "var(--paper)" }}>
             {color ? l : ""}
           </button>
         );
@@ -224,6 +226,11 @@ export default function Notenschule() {
   const [score, setScore] = useState(0);
   const [highScore, setHighScore] = useState(0);
   const [roundId, setRoundId] = useState(0);
+  const [settings, setSettings] = useState(DEFAULTS);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const { timed, seconds, theme, shake } = settings;
+  const countdownMs = seconds * 1000;
+  const totalMs = DELAY_MS + countdownMs;
   const cardStartRef = useRef(0);
   const partStartRef = useRef(0);
 
@@ -235,6 +242,12 @@ export default function Notenschule() {
         if (r?.value) saved = JSON.parse(r.value);
       } catch (e) {
         /* noch kein Fortschritt gespeichert */
+      }
+      try {
+        const r = await window.storage.get(SETTINGS_KEY);
+        if (r?.value) setSettings(cleanSettings(JSON.parse(r.value)));
+      } catch {
+        /* Standardeinstellungen */
       }
       const p = saved?.progress ?? {};
       const s = saved?.step ?? 0;
@@ -257,6 +270,16 @@ export default function Notenschule() {
     }
   }, []);
 
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  const changeSettings = (patch) => {
+    const nextSettings = { ...settings, ...patch };
+    setSettings(nextSettings);
+    window.storage.set(SETTINGS_KEY, JSON.stringify(nextSettings));
+  };
+
   // Eine Karte gilt erst als gewusst, wenn Name und Taste stimmen.
   const answer = (letter) => {
     if (!card || phase !== "ask") return;
@@ -269,16 +292,16 @@ export default function Notenschule() {
     }
     setPicked(letter);
     const elapsed = Date.now() - cardStartRef.current;
-    const late = timedOut || elapsed >= TOTAL_MS;
+    const late = timedOut || elapsed >= totalMs;
 
     const newStreak = ok ? stats.streak + 1 : 0;
     let points = 0;
-    if (ok) {
+    if (ok && timed) {
       if (late) {
         points = BASE_POINTS;
       } else {
         const withinCountdown = Math.max(0, elapsed - DELAY_MS);
-        const quartile = Math.min(3, Math.floor(withinCountdown / (COUNTDOWN_MS / 4)));
+        const quartile = Math.min(3, Math.floor(withinCountdown / (countdownMs / 4)));
         const speedBonus = QUARTILE_BONUS[quartile];
         points = BASE_POINTS + speedBonus;
       }
@@ -315,6 +338,17 @@ export default function Notenschule() {
     startRound(pickNext(progress, step, card?.id, poolFor(mode)));
   };
 
+  const start = (withTimer) => {
+    changeSettings({ timed: withTimer });
+    next();
+  };
+
+  // Offene Einstellungen halten alles an, danach beginnt die Note von vorn
+  const closeSettings = () => {
+    setSettingsOpen(false);
+    if (phase === "ask") startRound(card);
+  };
+
   const changeMode = (key) => {
     if (key === mode) return;
     setMode(key);
@@ -336,22 +370,22 @@ export default function Notenschule() {
   };
 
   useEffect(() => {
-    if (phase !== "ask") return;
-    const timer = setTimeout(() => setTimedOut(true), TOTAL_MS);
+    if (phase !== "ask" || !timed || settingsOpen) return;
+    const timer = setTimeout(() => setTimedOut(true), totalMs);
     return () => clearTimeout(timer);
-  }, [phase, roundId]);
+  }, [phase, roundId, timed, totalMs, settingsOpen]);
 
   useEffect(() => {
-    if (phase === "ask" || phase === "idle") return;
+    if (phase === "ask" || phase === "idle" || settingsOpen) return;
     const timer = setTimeout(() => {
       next();
     }, phase === "wrong" ? 4000 : 2000);
     return () => clearTimeout(timer);
-  }, [phase, card?.id]);
+  }, [phase, card?.id, settingsOpen]);
 
   useEffect(() => {
     const onKey = (e) => {
-      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (settingsOpen || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       const k = e.key.toUpperCase();
       if (k === "ENTER" || k === " ") {
         // Fokussierte Buttons lösen selbst aus
@@ -378,13 +412,13 @@ export default function Notenschule() {
   );
 
   return (
-    <div className="min-h-dvh w-full px-4 py-3" style={{ background: "#131a29" }}>
+    <div className="min-h-dvh w-full bg-page px-4 py-3">
       <style>{`
         .note-in{animation:pop .28s cubic-bezier(.34,1.56,.64,1)}
         @keyframes pop{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
         .shake{animation:shake .4s}
         @keyframes shake{10%,90%{transform:translateX(-2px)}30%,70%{transform:translateX(4px)}50%{transform:translateX(-4px)}}
-        .timer-fill{width:0%;animation:timerFill 8s linear 1s both}
+        .timer-fill{width:0%;animation:timerFill linear 1s both}
         @keyframes timerFill{from{width:0%}to{width:100%}}
         .flip{perspective:900px}
         .face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;transition:transform ${FLIP_MS}ms ease}
@@ -392,54 +426,57 @@ export default function Notenschule() {
       `}</style>
 
       <div className="mx-auto w-full max-w-md">
-        <header className="mb-2">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-amber-400/80">
+        <header className="mb-1 flex items-center justify-between">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-hi">
             Notenschule
           </p>
+          <button type="button" onClick={() => setSettingsOpen(true)} aria-label="Einstellungen"
+            className="-my-2 -mr-3 flex h-11 w-11 items-center justify-center text-muted">
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor"
+              strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d="M4 7h7M17 7h3M4 17h3M13 17h7" />
+              <circle cx="14" cy="7" r="3" /><circle cx="10" cy="17" r="3" />
+            </svg>
+          </button>
         </header>
 
         <div className="mb-3 grid grid-cols-3 gap-2">
           {MODES.map((m) => (
             <button key={m.key} onClick={() => changeMode(m.key)}
-              className="rounded-xl px-1 py-2 text-center text-[11px] font-semibold leading-tight transition-colors"
-              style={{
-                background: mode === m.key ? "#fbbf24" : "#1c2333",
-                color: mode === m.key ? "#0f172a" : "#94a3b8",
-              }}>
+              className={`rounded-xl px-1 py-2 text-center text-[11px] font-semibold leading-tight transition-colors ${mode === m.key ? "bg-accent text-accent-ink" : "bg-panel text-muted"}`}>
               {m.label}
             </button>
           ))}
         </div>
 
-        <div className={`rounded-3xl px-3 py-1 shadow-xl ${phase === "wrong" || late ? "shake" : ""}`}
-          style={{ background: "#fbfaf6" }}>
+        <div className={`rounded-3xl bg-paper px-3 py-1 shadow-xl ${shake && (phase === "wrong" || late) ? "shake" : ""}`}>
           <GrandStaff note={card} phase={phase} />
         </div>
 
-        <div className="mt-3 flex items-center gap-3">
-          <div className="h-2.5 flex-1 overflow-hidden rounded-full" style={{ background: "#26304a" }}>
-            <div key={roundId} className="timer-fill h-full rounded-full bg-amber-400"
-              style={{ animationPlayState: phase === "ask" ? "running" : "paused" }} />
+        <div className={`mt-3 flex items-center gap-3 ${timed ? "" : "invisible"}`}>
+          <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-track">
+            <div key={roundId} className="timer-fill h-full rounded-full bg-accent"
+              style={{ animationDuration: `${seconds}s`, animationPlayState: phase === "ask" && !settingsOpen ? "running" : "paused" }} />
           </div>
-          <span className="text-sm font-bold tabular-nums text-amber-300">{score} Pkt.</span>
+          <span className="text-sm font-bold tabular-nums text-hi">{score} Pkt.</span>
         </div>
 
         <div className="flex h-13 items-center justify-center gap-3" aria-live="polite">
           {phase === "idle" && (
-            <p className="text-center text-sm text-slate-400">
-              Wähle oben welchen Notenschlüssel wir lernen wollen und bestätige unten.
+            <p className="text-center text-sm text-muted">
+              Wähle oben den Notenschlüssel und unten, wie du üben möchtest.
             </p>
           )}
           {phase === "ask" && (
-            <p className={`text-center text-sm ${late ? "font-bold text-amber-400" : "text-slate-300"}`}>
+            <p className={`text-center text-sm ${late ? "font-bold text-hi" : "text-text"}`}>
               {late && "Zeit abgelaufen. "}{question}
             </p>
           )}
           {phase === "right" && (
-            <p className="font-bold text-emerald-400">Richtig! Das ist ein {card.letter}.</p>
+            <p className="font-bold text-good">Richtig! Das ist ein {card.letter}.</p>
           )}
           {phase === "wrong" && (
-            <p className="text-sm font-bold text-rose-400">
+            <p className="text-sm font-bold text-bad">
               {part === "name"
                 ? `Das ist ein ${card.letter} – du hattest ${picked}.`
                 : `Das war die Taste ${picked} – das ${card.letter} liegt hier.`}
@@ -448,18 +485,23 @@ export default function Notenschule() {
           {done && (
             <button onClick={next}
               className="shrink-0 touch-manipulation rounded-xl px-4 py-2 text-sm font-bold text-slate-900"
-              style={{ background: phase === "right" ? "#34d399" : "#fb7185" }}>
+              style={{ background: phase === "right" ? "var(--good-fill)" : "var(--bad-fill)" }}>
               Weiter
             </button>
           )}
         </div>
 
-        <div className="h-40 rounded-3xl p-2" style={{ background: "#1c2333" }}>
+        <div className="h-40 rounded-3xl bg-panel p-2">
           {phase === "idle" ? (
-            <button onClick={next} disabled={!ready}
-              className="h-full w-full touch-manipulation rounded-2xl bg-amber-400 text-xl font-bold text-slate-900 transition-transform active:scale-[0.98] disabled:opacity-50">
-              Beginnen
-            </button>
+            <div className="grid h-full grid-cols-2 gap-2">
+              {[[false, "Ohne Zeit", "in Ruhe üben"], [true, "Mit Zeit", "Punkte sammeln"]].map(([t, title, hint]) => (
+                <button key={title} onClick={() => start(t)} disabled={!ready}
+                  className={`touch-manipulation rounded-2xl transition-transform active:scale-[0.98] disabled:opacity-50 ${t === timed ? "bg-accent text-accent-ink" : "bg-tile text-tile-ink"}`}>
+                  <span className="block text-xl font-bold">{title}</span>
+                  <span className="text-sm">{hint}</span>
+                </button>
+              ))}
+            </div>
           ) : (
             <div className="flip relative h-full">
               <div className="face" inert={part !== "name"}
@@ -476,45 +518,46 @@ export default function Notenschule() {
 
         <section className="mt-3">
           <div className="mb-2 flex items-end justify-between gap-3">
-            <h2 className="text-xs font-semibold uppercase tracking-widest text-slate-400">Kartenkasten</h2>
+            <h2 className="text-xs font-semibold uppercase tracking-widest text-muted">Kartenkasten</h2>
             <div className="text-right">
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-muted">
                 {stats.right} richtig · Serie {stats.streak} (Rekord {stats.best})
               </p>
-              <p className="text-xs font-bold text-amber-300">Highscore {highScore} Pkt.</p>
+              {timed && <p className="text-xs font-bold text-hi">Highscore {highScore} Pkt.</p>}
             </div>
           </div>
           <div className="grid grid-cols-5 gap-2">
             {boxCounts.map((n, i) => (
               <div key={i} className="rounded-xl py-2 text-center"
-                style={{ background: i === 4 ? "#1f3b34" : "#1c2333" }}>
-                <p className="text-lg font-bold" style={{ color: i === 4 ? "#6ee7b7" : "#cbd5e1" }}>{n}</p>
-                <p className="text-[10px] text-slate-500">
+                style={{ background: i === 4 ? "var(--known)" : "var(--panel)" }}>
+                <p className="text-lg font-bold" style={{ color: i === 4 ? "var(--known-ink)" : "var(--text)" }}>{n}</p>
+                <p className="text-[10px] text-faint">
                   {i === 0 ? "neu" : i === 4 ? "sitzt" : "Fach " + (i + 1)}
                 </p>
               </div>
             ))}
           </div>
-          <p className="mt-2 text-[11px] leading-snug text-slate-500">
+          <p className="mt-2 text-[11px] leading-snug text-faint">
             Falsche Noten kommen gleich wieder, richtige wandern ein Fach weiter und werden
             später noch einmal abgefragt.
           </p>
           <div className="mt-4 text-center">
             {askReset ? (
-              <span className="text-xs text-slate-400">
+              <span className="text-xs text-muted">
                 Alles löschen?{" "}
-                <button onClick={reset} className="font-bold text-rose-400">Ja</button>
+                <button onClick={reset} className="font-bold text-bad">Ja</button>
                 {" · "}
-                <button onClick={() => setAskReset(false)} className="font-bold text-slate-300">Nein</button>
+                <button onClick={() => setAskReset(false)} className="font-bold text-text">Nein</button>
               </span>
             ) : (
-              <button onClick={() => setAskReset(true)} className="text-xs text-slate-500 underline">
+              <button onClick={() => setAskReset(true)} className="text-xs text-faint underline">
                 Fortschritt zurücksetzen
               </button>
             )}
           </div>
         </section>
       </div>
+      <Settings open={settingsOpen} settings={settings} onChange={changeSettings} onClose={closeSettings} />
     </div>
   );
 }
