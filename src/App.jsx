@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import Settings, { DEFAULTS, cleanSettings } from "./Settings.jsx";
+import Settings, { DEFAULTS, ROUNDS, cleanSettings } from "./Settings.jsx";
 
 /* ── Geometrie des Klaviersystems ──────────────────────────────────────────
    Beide Notensysteme stehen im Notensatz-Abstand von 2 Zwischenräumen.
@@ -54,6 +54,9 @@ const STORE_KEY = "notenschule-v1";
 const boxOf = (p, id) => p[id]?.box ?? 1;
 
 const SETTINGS_KEY = "notenschule-settings";
+// Eigener Highscore je Rundenlänge, sonst wären sie nicht vergleichbar
+const scoreKey = (rounds) => `notenschule-score-${rounds}`;
+const NO_ROUND = { n: 0, right: 0, record: false };
 
 // Timer: 1s Ruhephase nach Notenwechsel, danach sichtbarer Countdown
 // (Länge aus den Einstellungen)
@@ -224,13 +227,16 @@ export default function Notenschule() {
   const [askReset, setAskReset] = useState(false);
   const [timedOut, setTimedOut] = useState(false);
   const [score, setScore] = useState(0);
-  const [highScore, setHighScore] = useState(0);
+  const [highScores, setHighScores] = useState({});
+  const [round, setRound] = useState(NO_ROUND);   // beantwortete Übungen der Runde
   const [roundId, setRoundId] = useState(0);
   const [settings, setSettings] = useState(DEFAULTS);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const { timed, seconds, theme, shake } = settings;
+  const { timed, seconds, theme, shake, rounds } = settings;
   const countdownMs = seconds * 1000;
   const totalMs = DELAY_MS + countdownMs;
+  const waiting = phase === "idle" || phase === "finished";   // keine Runde aktiv
+  const openedWith = useRef(settings);
   const cardStartRef = useRef(0);
   const partStartRef = useRef(0);
 
@@ -252,19 +258,23 @@ export default function Notenschule() {
       const p = saved?.progress ?? {};
       const s = saved?.step ?? 0;
       const m = saved?.mode && MODES.some((x) => x.key === saved.mode) ? saved.mode : "both";
-      const hs = saved?.highScore ?? 0;
+      const hs = {};
+      for (const n of ROUNDS) {
+        const r = await window.storage.get(scoreKey(n));
+        hs[n] = Number(r?.value) || 0;
+      }
       setProgress(p);
       setStep(s);
       setMode(m);
-      setHighScore(hs);
+      setHighScores(hs);
       if (saved?.stats) setStats(saved.stats);
       setReady(true);
     })();
   }, []);
 
-  const save = useCallback(async (progress, step, stats, mode, highScore) => {
+  const save = useCallback(async (progress, step, stats, mode) => {
     try {
-      await window.storage.set(STORE_KEY, JSON.stringify({ progress, step, stats, mode, highScore }));
+      await window.storage.set(STORE_KEY, JSON.stringify({ progress, step, stats, mode }));
     } catch (e) {
       /* ohne Speicher läuft die Übung trotzdem weiter */
     }
@@ -307,7 +317,14 @@ export default function Notenschule() {
       }
     }
     const newScore = score + points;
-    const newHighScore = Math.max(highScore, newScore);
+    const n = round.n + 1;
+    // Nur vollständige Runden zählen für den Highscore
+    const record = timed && n >= rounds && newScore > (highScores[rounds] ?? 0);
+    if (record) {
+      setHighScores({ ...highScores, [rounds]: newScore });
+      window.storage.set(scoreKey(rounds), String(newScore));
+    }
+    setRound({ n, right: round.right + (ok ? 1 : 0), record });
 
     const box = ok ? Math.min(5, boxOf(progress, card.id) + 1) : 1;
     const nextProgress = { ...progress, [card.id]: { box, due: step + (ok ? INTERVAL[box] : 2) } };
@@ -318,9 +335,8 @@ export default function Notenschule() {
     setStep(step + 1);
     setStats(nextStats);
     setScore(newScore);
-    setHighScore(newHighScore);
     setPhase(ok ? "right" : "wrong");
-    save(nextProgress, step + 1, nextStats, mode, newHighScore);
+    save(nextProgress, step + 1, nextStats, mode);
   };
 
   const startRound = (nextCard) => {
@@ -334,26 +350,45 @@ export default function Notenschule() {
     setRoundId((r) => r + 1);
   };
 
+  const startGame = (key = mode, prog = progress, st = step) => {
+    setRound(NO_ROUND);
+    setScore(0);
+    startRound(pickNext(prog, st, card?.id, poolFor(key)));
+  };
+
   const next = () => {
-    startRound(pickNext(progress, step, card?.id, poolFor(mode)));
+    if (waiting) startGame();
+    else if (round.n >= rounds) {
+      setCard(null);
+      setPhase("finished");
+    } else startRound(pickNext(progress, step, card?.id, poolFor(mode)));
   };
 
   const start = (withTimer) => {
     changeSettings({ timed: withTimer });
-    next();
+    startGame();
   };
 
-  // Offene Einstellungen halten alles an, danach beginnt die Note von vorn
+  const openSettings = () => {
+    openedWith.current = settings;
+    setSettingsOpen(true);
+  };
+
+  // Offene Einstellungen halten alles an. Danach beginnt die Note von vorn,
+  // bei geänderten Wertungsregeln die ganze Runde.
   const closeSettings = () => {
     setSettingsOpen(false);
-    if (phase === "ask") startRound(card);
+    if (waiting) return;
+    const old = openedWith.current;
+    if (["timed", "seconds", "rounds"].some((k) => old[k] !== settings[k])) startGame();
+    else if (phase === "ask") startRound(card);
   };
 
   const changeMode = (key) => {
     if (key === mode) return;
     setMode(key);
-    if (phase !== "idle") startRound(pickNext(progress, step, card?.id, poolFor(key)));
-    save(progress, step, stats, key, highScore);
+    if (!waiting) startGame(key);
+    save(progress, step, stats, key);
   };
 
   const reset = () => {
@@ -361,12 +396,13 @@ export default function Notenschule() {
     setProgress({});
     setStep(0);
     setStats(blank);
-    setScore(0);
-    setHighScore(0);
-    // Auf dem Startbildschirm weiter auf „Beginnen“ warten
-    if (phase !== "idle") startRound(pickNext({}, 0, null, poolFor(mode)));
+    setHighScores({});
+    ROUNDS.forEach((n) => window.storage.delete(scoreKey(n)));
+    // Auf dem Startbildschirm weiter auf die Auswahl warten
+    if (waiting) setPhase("idle");
+    else startGame(mode, {}, 0);
     setAskReset(false);
-    save({}, 0, blank, mode, 0);
+    save({}, 0, blank, mode);
   };
 
   useEffect(() => {
@@ -376,7 +412,7 @@ export default function Notenschule() {
   }, [phase, roundId, timed, totalMs, settingsOpen]);
 
   useEffect(() => {
-    if (phase === "ask" || phase === "idle" || settingsOpen) return;
+    if (phase === "ask" || waiting || settingsOpen) return;
     const timer = setTimeout(() => {
       next();
     }, phase === "wrong" ? 4000 : 2000);
@@ -430,7 +466,7 @@ export default function Notenschule() {
           <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-hi">
             Notenschule
           </p>
-          <button type="button" onClick={() => setSettingsOpen(true)} aria-label="Einstellungen"
+          <button type="button" onClick={openSettings} aria-label="Einstellungen"
             className="-my-2 -mr-3 flex h-11 w-11 items-center justify-center text-muted">
             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor"
               strokeWidth="2" strokeLinecap="round" aria-hidden="true">
@@ -453,18 +489,27 @@ export default function Notenschule() {
           <GrandStaff note={card} phase={phase} />
         </div>
 
-        <div className={`mt-3 flex items-center gap-3 ${timed ? "" : "invisible"}`}>
-          <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-track">
+        <div className="mt-3 flex items-center gap-3">
+          <span className={`text-sm font-bold tabular-nums text-muted ${waiting ? "invisible" : ""}`}>
+            {Math.min(rounds, round.n + (phase === "ask" ? 1 : 0))}/{rounds}
+          </span>
+          <div className={`h-2.5 flex-1 overflow-hidden rounded-full bg-track ${timed ? "" : "invisible"}`}>
             <div key={roundId} className="timer-fill h-full rounded-full bg-accent"
               style={{ animationDuration: `${seconds}s`, animationPlayState: phase === "ask" && !settingsOpen ? "running" : "paused" }} />
           </div>
-          <span className="text-sm font-bold tabular-nums text-hi">{score} Pkt.</span>
+          <span className={`text-sm font-bold tabular-nums text-hi ${timed ? "" : "invisible"}`}>{score} Pkt.</span>
         </div>
 
         <div className="flex h-13 items-center justify-center gap-3" aria-live="polite">
           {phase === "idle" && (
             <p className="text-center text-sm text-muted">
               Wähle oben den Notenschlüssel und unten, wie du üben möchtest.
+            </p>
+          )}
+          {phase === "finished" && (
+            <p className="text-center font-bold text-good">
+              Geschafft! {round.right} von {round.n} richtig
+              {timed && `, ${score} Punkte`}.{round.record && " Neuer Highscore!"}
             </p>
           )}
           {phase === "ask" && (
@@ -492,7 +537,7 @@ export default function Notenschule() {
         </div>
 
         <div className="h-40 rounded-3xl bg-panel p-2">
-          {phase === "idle" ? (
+          {waiting ? (
             <div className="grid h-full grid-cols-2 gap-2">
               {[[false, "Ohne Zeit", "in Ruhe üben"], [true, "Mit Zeit", "Punkte sammeln"]].map(([t, title, hint]) => (
                 <button key={title} onClick={() => start(t)} disabled={!ready}
@@ -523,7 +568,7 @@ export default function Notenschule() {
               <p className="text-xs text-muted">
                 {stats.right} richtig · Serie {stats.streak} (Rekord {stats.best})
               </p>
-              {timed && <p className="text-xs font-bold text-hi">Highscore {highScore} Pkt.</p>}
+              {timed && <p className="text-xs font-bold text-hi">Highscore ({rounds}er): {highScores[rounds] ?? 0} Pkt.</p>}
             </div>
           </div>
           <div className="grid grid-cols-5 gap-2">
