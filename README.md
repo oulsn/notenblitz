@@ -12,6 +12,8 @@ es gibt kein Backend und keinen Server.
 ## Features
 
 - Notenlesen in Violin- und Bassschlüssel, einzeln oder gemischt
+- Zwei Schritte pro Note: erst den Namen antippen, dann die richtige Taste
+  auf der Klaviatur
 - Leitner-Karteikasten: falsch beantwortete Noten kommen häufiger dran
 - Timer-basiertes Punktesystem (schnelle richtige Antworten zählen mehr)
 - Fortschritt bleibt im Browser erhalten, kein Login/Backend nötig
