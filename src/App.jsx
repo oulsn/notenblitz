@@ -162,11 +162,20 @@ function Wheel({ value, onChange, locked }) {
   const [pos, setPos] = useState(() => (CENTER + LETTERS.indexOf(value)) * ITEM);
   const raf = useRef(0);
   const idle = useRef(0);
+  const shown = useRef(value);           // Note, auf der das Rad zuletzt stand
 
   useEffect(() => {
     if (ref.current) ref.current.scrollTop = (CENTER + LETTERS.indexOf(value)) * ITEM;
     return () => clearTimeout(idle.current);
   }, []);
+
+  // Auswahl von außen (Tastatur): Rad auf die neue Note stellen. Kam die
+  // Änderung vom Drehen selbst, nichts tun – sonst ruckelt das Rad zurück.
+  useEffect(() => {
+    if (value === shown.current) return;
+    shown.current = value;
+    if (ref.current) ref.current.scrollTop = (CENTER + LETTERS.indexOf(value)) * ITEM;
+  }, [value]);
 
   // Nach dem Ausrollen zurück in den mittleren Block – gleiche Note,
   // gleiches Bild, nur wieder Luft nach oben und unten.
@@ -195,6 +204,7 @@ function Wheel({ value, onChange, locked }) {
       setPos(el.scrollTop);
       const i = Math.round(el.scrollTop / ITEM);
       const letter = LETTERS[((i % CYCLE) + CYCLE) % CYCLE];
+      shown.current = letter;
       if (letter !== value) onChange(letter);
     });
   };
@@ -351,7 +361,8 @@ export default function Notenschule() {
     setStats(blank);
     setScore(0);
     setHighScore(0);
-    startRound(pickNext({}, 0, null, poolFor(mode)));
+    // Auf dem Startbildschirm weiter auf „Beginnen“ warten
+    if (phase !== "idle") startRound(pickNext({}, 0, null, poolFor(mode)));
     setAskReset(false);
     save({}, 0, blank, mode, 0);
   };
